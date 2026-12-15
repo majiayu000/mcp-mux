@@ -16,9 +16,10 @@ const USAGE = `usage:
 async function main(argv: string[]) {
   const noBrowser = argv.includes("--no-browser");
   const [cmd, path, account] = argv.filter((a) => a !== "--no-browser");
-  if (!cmd || !path || cmd === "-h" || cmd === "--help") {
+  const help = cmd === "-h" || cmd === "--help" || path === "-h" || path === "--help";
+  if (help || !cmd || !path) {
     console.error(USAGE);
-    process.exit(cmd ? 0 : 2);
+    process.exit(help ? 0 : 2);
   }
   const cfg = await loadConfig(path);
   const pick = () => {
