@@ -38,6 +38,10 @@
   },
   "files": [
     "src",
+    "docs/comparison.md",
+    "docs/design.md",
+    "docs/research.md",
+    "docs/social-preview.png",
     "README.md",
     "LICENSE"
   ],
