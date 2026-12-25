@@ -46,3 +46,21 @@ test("status rejects invalid args during config loading before contacting an ups
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("rejects typed sparse arrays instead of passing missing string arguments", () => {
+  const sparse = new Array<string>(1);
+  const sparseTail = ["one"];
+  sparseTail.length = 2;
+  const message = 'account "a": "args" must be an array of strings';
+  for (const args of [sparse, sparseTail]) {
+    expect(() => parseConfig({ name: "x", upstream: { command: "fixture", args }, accounts: { a: {} } }, {}))
+      .toThrow(message);
+    expect(() => parseConfig({ name: "x", upstream: { command: "fixture", args: ["one"] }, accounts: { a: { args } } }, {}))
+      .toThrow(message);
+  }
+});
+
+test("HTTP account args remain irrelevant to its transport", () => {
+  const cfg = parseConfig({ name: "x", upstream: { url: "https://fixture.invalid", args: new Array<string>(1) }, accounts: { a: {} } }, {});
+  expect(cfg.accounts.a).toEqual({ kind: "http", url: "https://fixture.invalid", headers: {}, oauth: undefined });
+});
