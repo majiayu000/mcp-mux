@@ -85,12 +85,17 @@ export function parseConfig(raw: RawConfig, env: Record<string, string | undefin
   if (typeof raw?.name !== "string" || !NAME_RE.test(raw.name)) {
     throw new Error(`config "name" must match ${NAME_RE}`);
   }
+  if (raw.accounts !== undefined && (raw.accounts === null || typeof raw.accounts !== "object" || Array.isArray(raw.accounts))) {
+    throw new Error('config "accounts" must be an object');
+  }
   const names = Object.keys(raw.accounts ?? {});
   if (names.length === 0) throw new Error("config has no accounts");
   const accounts: Record<string, Account> = {};
   for (const n of names) {
     if (!NAME_RE.test(n)) throw new Error(`account name "${n}" must match ${NAME_RE}`);
-    const { description, ...fields } = raw.accounts[n]!;
+    const entry = raw.accounts[n];
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) throw new Error(`account "${n}" must be an object`);
+    const { description, ...fields } = entry;
     if (description !== undefined && typeof description !== "string") throw new Error(`account "${n}": "description" must be a string`);
     accounts[n] = { ...toAccount(n, expandDeep(merge(raw.upstream ?? {}, fields), env)), ...(description ? { description } : {}) };
   }
