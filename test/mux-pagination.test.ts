@@ -206,3 +206,24 @@ test("preserves request metadata and leaves custom result schemas single-page", 
     }
   });
 });
+
+test("large distinct tool inventories compare membership without linear searches", async () => {
+  const names = Array.from({ length: 768 }, (_, i) => `synthetic_${String(i).padStart(4, "0")}`);
+  const left = names.map(tool);
+  const right = [...names.slice(0, -1), "synthetic_extra"].reverse().map(tool);
+  let linearSearches = 0;
+  const includes = Array.prototype.includes;
+  try {
+    Array.prototype.includes = function (value: unknown, fromIndex?: number) {
+      if (this.length === names.length && typeof value === "string" && value.startsWith("synthetic_")) linearSearches++;
+      return includes.call(this, value, fromIndex);
+    };
+    await withPages({ a: { pages: [left] }, b: { pages: [right] } }, async ({ cfg }) => {
+      await expect(buildMux(cfg)).rejects.toThrow('different toolset than "a" (missing: synthetic_0767; extra: synthetic_extra)');
+    });
+  } finally {
+    Array.prototype.includes = includes;
+  }
+  console.log("large inventory linear membership searches:", linearSearches);
+  expect(linearSearches).toBe(0);
+});

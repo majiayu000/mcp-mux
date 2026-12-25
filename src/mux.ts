@@ -149,10 +149,13 @@ export async function buildMux(
     throw e;
   });
   const [refName, refTools] = lists[0]!;
+  const a = sig(refTools);
+  const referenceSignature = a.join();
   const toolsetDiff = (ts: Tool[]) => {
-    const a = sig(refTools), b = sig(ts);
-    if (a.join() === b.join()) return undefined;
-    const missing = a.filter((x) => !b.includes(x)), extra = b.filter((x) => !a.includes(x));
+    const b = sig(ts);
+    if (referenceSignature === b.join()) return undefined;
+    const refNames = new Set(a), names = new Set(b);
+    const missing = a.filter((x) => !names.has(x)), extra = b.filter((x) => !refNames.has(x));
     return `different toolset than "${refName}" (missing: ${missing.join(", ") || "-"}; extra: ${extra.join(", ") || "-"})`;
   };
   for (const [n, ts] of lists.slice(1)) {
