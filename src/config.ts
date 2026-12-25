@@ -72,6 +72,9 @@ function toAccount(name: string, f: UpstreamFields): Account {
   if (f.command && f.url) throw new Error(`account "${name}": set either "command" or "url", not both`);
   if (f.command) {
     if (f.oauth) throw new Error(`account "${name}": "oauth" only applies to url upstreams`);
+    if (f.args != null && (!Array.isArray(f.args) || !f.args.every((arg) => typeof arg === "string"))) {
+      throw new Error(`account "${name}": "args" must be an array of strings`);
+    }
     return { kind: "stdio", command: f.command, args: f.args ?? [], env: f.env ?? {}, cwd: f.cwd };
   }
   if (f.url) {
