@@ -15,9 +15,15 @@ const USAGE = `usage:
 
 async function main(argv: string[]) {
   const noBrowser = argv.includes("--no-browser");
-  const [cmd, path, account] = argv.filter((a) => a !== "--no-browser");
+  const positional = argv.filter((a) => a !== "--no-browser");
+  const [cmd, path, account] = positional;
   const help = cmd === "-h" || cmd === "--help" || path === "-h" || path === "--help";
-  if (help || !cmd || !path) {
+  const accountCommand = cmd === "login" || cmd === "logout";
+  const known = accountCommand || cmd === "serve" || cmd === "status";
+  // Reject malformed invocations before reading config or contacting an account.
+  // Keep the account-specific diagnostic for a missing login/logout account.
+  const invalidUsage = !known || positional.length > (accountCommand ? 3 : 2) || (noBrowser && cmd !== "login");
+  if (help || !path || invalidUsage) {
     console.error(USAGE);
     process.exit(help ? 0 : 2);
   }
