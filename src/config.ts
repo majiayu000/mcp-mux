@@ -90,12 +90,18 @@ function isStringArray(value: unknown): value is string[] {
 }
 
 function toAccount(name: string, f: UpstreamFields): Account {
+  // JSON input is not constrained by the TypeScript config type. Check
+  // effective selectors before truthiness can hide booleans or URL coercion.
+  for (const field of ["command", "url"] as const) {
+    if (f[field] != null && typeof f[field] !== "string") throw new Error(`account "${name}": "${field}" must be a string`);
+  }
   if (f.command && f.url) throw new Error(`account "${name}": set either "command" or "url", not both`);
   if (f.command) {
     if (f.oauth) throw new Error(`account "${name}": "oauth" only applies to url upstreams`);
     if (f.args != null && !isStringArray(f.args)) {
       throw new Error(`account "${name}": "args" must be an array of strings`);
     }
+    if (f.cwd != null && typeof f.cwd !== "string") throw new Error(`account "${name}": "cwd" must be a string`);
     return { kind: "stdio", command: f.command, args: f.args ?? [], env: f.env ?? {}, cwd: f.cwd };
   }
   if (f.url) {
