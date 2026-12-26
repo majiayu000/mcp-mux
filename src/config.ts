@@ -120,8 +120,8 @@ export function parseConfig(raw: RawConfig, env: Record<string, string | undefin
   }
   const names = Object.keys(raw.accounts ?? {});
   if (names.length === 0) throw new Error("config has no accounts");
-  const accounts: Record<string, Account> = {};
-  for (const n of names) {
+  // Define account names as own data properties, including "__proto__".
+  const accounts: Record<string, Account> = Object.fromEntries(names.map((n) => {
     if (!NAME_RE.test(n)) throw new Error(`account name "${n}" must match ${NAME_RE}`);
     const entry = raw.accounts[n];
     if (entry === null || typeof entry !== "object" || Array.isArray(entry)) throw new Error(`account "${n}" must be an object`);
@@ -131,8 +131,8 @@ export function parseConfig(raw: RawConfig, env: Record<string, string | undefin
     // The selected transport can depend on expansion of command or URL.
     if (effective.command && !effective.url) validateStringMap(n, "env", raw.upstream?.env, fields.env, effective.env);
     if (effective.url && !effective.command) validateStringMap(n, "headers", raw.upstream?.headers, fields.headers, effective.headers);
-    accounts[n] = { ...toAccount(n, effective), ...(description ? { description } : {}) };
-  }
+    return [n, { ...toAccount(n, effective), ...(description ? { description } : {}) }];
+  }));
   return { name: raw.name, accounts, store: raw.store && expandDeep(raw.store, env) };
 }
 
