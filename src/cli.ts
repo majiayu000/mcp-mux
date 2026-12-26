@@ -31,7 +31,7 @@ async function main(argv: string[]) {
   const pick = () => {
     if (!account) throw new Error(`${cmd} needs an account name; one of: ${Object.keys(cfg.accounts).join(", ")}`);
     const a = cfg.accounts[account];
-    if (!a) throw new Error(`unknown account "${account}"; one of: ${Object.keys(cfg.accounts).join(", ")}`);
+    if (!Object.hasOwn(cfg.accounts, account) || !a) throw new Error(`unknown account "${account}"; one of: ${Object.keys(cfg.accounts).join(", ")}`);
     return a;
   };
 
