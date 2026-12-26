@@ -68,10 +68,22 @@ function merge(base: UpstreamFields, over: UpstreamFields): UpstreamFields {
   return out;
 }
 
+// Iterate values rather than using Array.every, which skips sparse entries.
+function isStringArray(value: unknown): value is string[] {
+  if (!Array.isArray(value)) return false;
+  for (const arg of value) {
+    if (typeof arg !== "string") return false;
+  }
+  return true;
+}
+
 function toAccount(name: string, f: UpstreamFields): Account {
   if (f.command && f.url) throw new Error(`account "${name}": set either "command" or "url", not both`);
   if (f.command) {
     if (f.oauth) throw new Error(`account "${name}": "oauth" only applies to url upstreams`);
+    if (f.args != null && !isStringArray(f.args)) {
+      throw new Error(`account "${name}": "args" must be an array of strings`);
+    }
     return { kind: "stdio", command: f.command, args: f.args ?? [], env: f.env ?? {}, cwd: f.cwd };
   }
   if (f.url) {
