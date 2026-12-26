@@ -54,6 +54,18 @@ function expandDeep<T>(v: T, env: Record<string, string | undefined>): T {
   return v;
 }
 
+function validateStringMap(name: string, field: "env" | "headers", base: unknown, over: unknown, effective: Record<string, string> | undefined): void {
+  const message = `account "${name}": "${field}" must be an object of strings`;
+  // Check the original containers: the merged fields cannot reveal arrays and
+  // strings that were spread into numeric keys, or discarded falsy primitives.
+  for (const value of [base, over]) {
+    if (value != null && (typeof value !== "object" || Array.isArray(value))) throw new Error(message);
+  }
+  // Validate effective values, so a valid account override can replace a
+  // malformed shared value without rejecting that account.
+  if (Object.values(effective ?? {}).some((value) => typeof value !== "string")) throw new Error(message);
+}
+
 // Account fields override upstream; env/headers/oauth/authorizeParams merge one level deeper.
 function merge(base: UpstreamFields, over: UpstreamFields): UpstreamFields {
   const out: UpstreamFields = { ...base, ...over };
@@ -109,7 +121,11 @@ export function parseConfig(raw: RawConfig, env: Record<string, string | undefin
     if (entry === null || typeof entry !== "object" || Array.isArray(entry)) throw new Error(`account "${n}" must be an object`);
     const { description, ...fields } = entry;
     if (description !== undefined && typeof description !== "string") throw new Error(`account "${n}": "description" must be a string`);
-    accounts[n] = { ...toAccount(n, expandDeep(merge(raw.upstream ?? {}, fields), env)), ...(description ? { description } : {}) };
+    const effective = expandDeep(merge(raw.upstream ?? {}, fields), env);
+    // The selected transport can depend on expansion of command or URL.
+    if (effective.command && !effective.url) validateStringMap(n, "env", raw.upstream?.env, fields.env, effective.env);
+    if (effective.url && !effective.command) validateStringMap(n, "headers", raw.upstream?.headers, fields.headers, effective.headers);
+    accounts[n] = { ...toAccount(n, effective), ...(description ? { description } : {}) };
   }
   return { name: raw.name, accounts, store: raw.store && expandDeep(raw.store, env) };
 }
