@@ -15,14 +15,23 @@ export class PaginatedClient extends Client {
     }
 
     const first = await super.request(request, ListToolsResultSchema, options);
-    const tools = [...first.tools];
+    const tools: typeof first.tools = [];
+    const names = new Set<string>();
+    const append = (page: typeof first.tools) => {
+      for (const tool of page) {
+        if (names.has(tool.name)) throw new Error(`upstream tools/list returned duplicate tool name "${tool.name}"`);
+        names.add(tool.name);
+        tools.push(tool);
+      }
+    };
+    append(first.tools);
     const cursors = new Set<string>();
     let cursor = first.nextCursor;
     while (cursor !== undefined) {
       if (cursors.has(cursor)) throw new Error("upstream tools/list returned a repeated cursor");
       cursors.add(cursor);
       const page = await super.request({ ...request, params: { ...request.params, cursor } }, ListToolsResultSchema, options);
-      tools.push(...page.tools);
+      append(page.tools);
       cursor = page.nextCursor;
     }
     // The identity check above limits this result to the SDK's canonical list-tools schema.
