@@ -143,11 +143,28 @@ export async function buildMux(
   }
 
   // The first usable account (in config order) defines the toolset; every other usable account must match it.
-  const live = names.filter((n) => clients.has(n));
-  const lists = await Promise.all(live.map(async (n) => [n, (await clients.get(n)!.listTools()).tools] as const)).catch(async (e: unknown) => {
+  const live = names.filter((n) => clients.has(n)).map((n) => [n, clients.get(n)!] as const);
+  // A connection is not usable until its complete inventory has been retrieved.
+  // Treat a failed listing like a failed connection, never use a partial toolset.
+  const listed = await Promise.allSettled(live.map(async ([n, c]) => [n, (await c.listTools()).tools] as const));
+  const lists: (readonly [string, Tool[]])[] = [];
+  const closing: Promise<void>[] = [];
+  for (const [i, r] of listed.entries()) {
+    if (r.status === "fulfilled") lists.push(r.value);
+    else {
+      const [n, c] = live[i]!;
+      clients.delete(n);
+      unavailable.set(n, describe(n, r.reason));
+      log(`account "${n}" ${unavailable.get(n)}`);
+      closing.push(c.close().catch(() => {}));
+    }
+  }
+  await Promise.all(closing);
+  if (lists.length === 0) {
     await close();
-    throw e;
-  });
+    // Preserve the upstream error when there is no complete inventory.
+    throw listed.find((r) => r.status === "rejected")!.reason;
+  }
   const [refName, refTools] = lists[0]!;
   const a = sig(refTools);
   const referenceSignature = a.join();

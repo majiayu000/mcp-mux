@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { ListToolsResultSchema, type CallToolResult, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { parseConfig, type Config } from "../src/config.ts";
 import { buildMux, checkAccounts, connectAccount, type Mux } from "../src/mux.ts";
@@ -227,3 +228,81 @@ test("large distinct tool inventories compare membership without linear searches
   console.log("large inventory linear membership searches:", linearSearches);
   expect(linearSearches).toBe(0);
 });
+
+for (const failedFirst of [true, false]) {
+  test(`keeps healthy accounts available after a startup list failure (failed first: ${failedFirst})`, async () => {
+    const healthy = { pages: [[tool("first")], [tool("later")]] };
+    const partial = { pages: [[tool("partial")], [tool("missing")]], failPage: 1 };
+    const accounts = failedFirst ? { broken: partial, healthy } : { healthy, broken: partial };
+    await withMux(accounts, async (mux, client, fixture) => {
+      const tools = (await client.listTools()).tools;
+      expect(tools.map((t) => t.name)).toEqual(["first", "later"]);
+      expect(tools[0]!.inputSchema.properties!.account).toMatchObject({ enum: Object.keys(accounts) });
+      expect(mux.unavailable.get("broken")).toContain("later page failed");
+      expect(await fixture.closed("broken")).toBe(true);
+      expect(await fixture.closed("healthy")).toBe(false);
+      expect(text(await client.callTool({ name: "later", arguments: { account: "healthy" } }))).toBe("later");
+      const failed = await client.callTool({ name: "later", arguments: { account: "broken" } });
+      expect(failed.isError).toBe(true);
+      expect(text(failed)).toContain("later page failed");
+      expect(await fixture.calls("broken")).toEqual([]);
+      await fixture.set("broken", { pages: [[tool("first")], [tool("other")]] });
+      const mismatch = await client.callTool({ name: "later", arguments: { account: "broken" } });
+      expect(mismatch.isError).toBe(true);
+      expect(text(mismatch)).toContain("missing: later; extra: other");
+      expect(await fixture.calls("broken")).toEqual([]);
+      await fixture.set("broken", healthy);
+      expect(text(await client.callTool({ name: "later", arguments: { account: "broken" } }))).toBe("later");
+      expect(mux.unavailable.size).toBe(0);
+      expect(await fixture.requests("broken")).toHaveLength(8);
+    });
+  });
+}
+
+test("startup inventory failure is not allowed to hide a successful account mismatch", async () => {
+  const partial = { pages: [[tool("partial")], [tool("missing")]], failPage: 1 };
+  await withPages({ broken: partial, a: { pages: [[tool("first")]] }, b: { pages: [[tool("other")]] } }, async (fixture) => {
+    await expect(buildMux(fixture.cfg)).rejects.toThrow('different toolset than "a" (missing: first; extra: other)');
+    expect(await fixture.closed("broken")).toBe(true);
+    expect(await fixture.closed("a")).toBe(true);
+    expect(await fixture.closed("b")).toBe(true);
+  });
+});
+
+test("startup with no complete inventory still fails and closes every account", async () => {
+  const partial = { pages: [[tool("partial")], [tool("missing")]], failPage: 1 };
+  await withPages({ a: partial, b: partial }, async (fixture) => {
+    await expect(buildMux(fixture.cfg)).rejects.toThrow("later page failed");
+    expect(await fixture.closed("a")).toBe(true);
+    expect(await fixture.closed("b")).toBe(true);
+  });
+});
+
+test("CLI serve starts with a healthy inventory when the first account fails discovery", async () => {
+  const healthy = { pages: [[tool("first")], [tool("later")]] };
+  const partial = { pages: [[tool("partial")], [tool("missing")]], failPage: 1 };
+  await withPages({ broken: partial, healthy }, async ({ cfg, set }) => {
+    const dir = await tmp("startup-cli");
+    const path = join(dir, "config.json");
+    const accounts = Object.fromEntries(Object.entries(cfg.accounts).map(([name, account]) => {
+      if (account.kind !== "stdio") throw new Error("expected synthetic stdio account");
+      return [name, { command: account.command, args: account.args }];
+    }));
+    await writeFile(path, JSON.stringify({ name: cfg.name, accounts }));
+    const client = new Client({ name: "cli-test", version: "0" });
+    try {
+      await client.connect(new StdioClientTransport({
+        command: process.execPath,
+        args: [join(import.meta.dir, "../src/cli.ts"), "serve", path],
+        stderr: "ignore",
+      }));
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["first", "later"]);
+      expect(text(await client.callTool({ name: "later", arguments: { account: "healthy" } }))).toBe("later");
+      await set("broken", healthy);
+      expect(text(await client.callTool({ name: "later", arguments: { account: "broken" } }))).toBe("later");
+    } finally {
+      await client.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}, 15000);
