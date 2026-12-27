@@ -6,6 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
+import { ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
 
 const INBOX: Record<string, string[]> = {
   "alice@work.example": ["Q3 budget review moved to Friday", "Invoice #4411 from Acme"],
@@ -15,13 +16,14 @@ const INBOX: Record<string, string[]> = {
 type Code = { user: string; clientId: string; redirectUri: string; challenge: string; resource: string };
 type Grant = { user: string; clientId: string; expires: number };
 
-export function startMockOAuthServer(opts: { port?: number; tokenTtlSec?: number } = {}) {
+export function startMockOAuthServer(opts: { port?: number; tokenTtlSec?: number; toolPages?: Tool[][]; failToolPage?: number } = {}) {
   const ttl = opts.tokenTtlSec ?? 3600;
   const clients = new Map<string, { redirect_uris: string[] }>();
   const codes = new Map<string, Code>();
   const access = new Map<string, Grant>();
   const refresh = new Map<string, { user: string; clientId: string }>();
-  const stats = { registrations: 0, authorizations: 0, codeExchanges: 0, refreshes: 0, rejectedTokens: 0 };
+  const listCursors: (string | null)[] = [];
+  const stats = { listCursors, registrations: 0, authorizations: 0, codeExchanges: 0, refreshes: 0, rejectedTokens: 0 };
 
   const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -135,6 +137,16 @@ export function startMockOAuthServer(opts: { port?: number; tokenTtlSec?: number
             content: [{ type: "text", text: JSON.stringify(INBOX[g.user]!.filter((s) => s.toLowerCase().includes(query.toLowerCase()))) }],
           }),
         );
+        if (opts.toolPages) {
+          const pages = opts.toolPages;
+          mcp.server.setRequestHandler(ListToolsRequestSchema, async (req) => {
+            const cursor = req.params?.cursor;
+            listCursors.push(cursor ?? null);
+            const index = cursor === undefined ? 0 : Number(cursor);
+            if (index === opts.failToolPage) throw new Error("later tool page failed");
+            return { tools: pages[index]!, ...(index + 1 < pages.length ? { nextCursor: String(index + 1) } : {}) };
+          });
+        }
         const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
         await mcp.connect(transport);
         return transport.handleRequest(req);

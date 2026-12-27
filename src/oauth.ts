@@ -5,6 +5,7 @@ import { UnauthorizedError, type OAuthClientProvider, type OAuthDiscoveryState }
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import type { HttpAccount, OAuthConfig } from "./config.ts";
+import { PaginatedClient } from "./paginated-client.ts";
 import type { SecretStore } from "./store.ts";
 
 export class NeedsLoginError extends Error {}
@@ -210,11 +211,15 @@ export async function login(opts: {
     await transport.finishAuth(r.code);
 
     // Verify with a fresh connection that only uses stored credentials.
-    const check = new Client({ name: "mcp-mux-login", version: "0.1.0" });
+    const check = new PaginatedClient({ name: "mcp-mux-login", version: "0.1.0" });
     await check.connect(httpTransport(opts.account, new AccountAuth(opts.key, opts.store, oauth)));
-    const { tools } = await check.listTools();
-    await check.close();
-    return { tools: tools.length };
+    try {
+      // Match serve and status: success requires the complete tool inventory.
+      const { tools } = await check.listTools();
+      return { tools: tools.length };
+    } finally {
+      await check.close();
+    }
   } finally {
     clearTimeout(timer);
     server.stop(true);
