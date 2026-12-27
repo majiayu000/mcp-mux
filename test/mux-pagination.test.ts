@@ -306,3 +306,33 @@ test("CLI serve starts with a healthy inventory when the first account fails dis
     }
   });
 }, 15000);
+
+for (const [kind, duplicate] of [
+  ["same page", { pages: [[tool("same"), tool("same")]] }],
+  ["across pages", { pages: [[tool("same")], [tool("same")]] }],
+] as [string, Pages][]) {
+  test(`duplicate tool names (${kind}) do not become usable inventory`, async () => {
+    await withPages({ a: duplicate }, async ({ cfg, closed }) => {
+      await expect(buildMux(cfg).then(async mux => {
+        await mux.close();
+      })).rejects.toThrow('duplicate tool name "same"');
+      expect(await closed("a")).toBe(true);
+      expect((await checkAccounts(cfg, a => a))[0]).toMatchObject({ account: "a", ok: false });
+    });
+  });
+}
+test("duplicate inventory leaves healthy accounts usable and reconnects after correction", async () => {
+  const distinct = { pages: [[tool("same")], [tool("other")]] };
+  await withMux({ a: distinct, b: { pages: [[tool("same")], [tool("same")]] } }, async (mux, client, fixture) => {
+    expect((await client.listTools()).tools.map(t => t.name)).toEqual(["same", "other"]);
+    expect(mux.unavailable.get("b")).toContain('duplicate tool name "same"');
+    expect(await fixture.closed("b")).toBe(true);
+    const rejected = await client.callTool({ name: "same", arguments: { account: "b" } });
+    expect(rejected.isError).toBe(true);
+    expect(text(rejected)).toContain('duplicate tool name "same"');
+    expect(await fixture.calls("b")).toEqual([]);
+    await fixture.set("b", distinct);
+    expect(text(await client.callTool({ name: "same", arguments: { account: "b" } }))).toBe("same");
+    expect(mux.unavailable.size).toBe(0);
+  });
+});
