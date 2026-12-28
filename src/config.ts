@@ -118,6 +118,11 @@ export function parseConfig(raw: RawConfig, env: Record<string, string | undefin
   if (raw.accounts !== undefined && (raw.accounts === null || typeof raw.accounts !== "object" || Array.isArray(raw.accounts))) {
     throw new Error('config "accounts" must be an object');
   }
+  // A malformed shared container is otherwise silently spread into fields,
+  // leaving fully configured accounts apparently valid. Null is still omission.
+  if (raw.upstream != null && (typeof raw.upstream !== "object" || Array.isArray(raw.upstream))) {
+    throw new Error('config "upstream" must be an object');
+  }
   const names = Object.keys(raw.accounts ?? {});
   if (names.length === 0) throw new Error("config has no accounts");
   // Define account names as own data properties, including "__proto__".
