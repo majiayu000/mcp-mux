@@ -2,6 +2,8 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
+import type { JsonSchemaType } from "@modelcontextprotocol/sdk/validation";
 import {
   CallToolRequestSchema,
   ErrorCode,
@@ -32,7 +34,16 @@ export type BeforeCall = (ctx: CallContext) => Promise<ApprovalDecision>;
 export const storeKey = (cfgName: string, account: string) => `${cfgName}/${account}`;
 
 export async function connectAccount(cfgName: string, name: string, acct: Account, store?: SecretStore): Promise<Client> {
-  const client = new PaginatedClient({ name: `mcp-mux-${name}`, version: pkg.version });
+  const client = new PaginatedClient({ name: `mcp-mux-${name}`, version: pkg.version }, {
+    jsonSchemaValidator: {
+      // Each tool supplies a self-contained output schema. The SDK caches the compiled
+      // validator by tool name; sharing an AJV registry would also cache resource IDs
+      // across unrelated schemas. Keep each schema (including its refs) intact.
+      getValidator<T>(schema: JsonSchemaType) {
+        return new AjvJsonSchemaValidator().getValidator<T>(schema);
+      },
+    },
+  });
   if (acct.kind === "stdio") {
     // Only the SDK's safe default env (PATH, HOME, ...) plus this account's env: other accounts' secrets stay out.
     await client.connect(new StdioClientTransport({ command: acct.command, args: acct.args, env: acct.env, cwd: acct.cwd, stderr: "inherit" }));
